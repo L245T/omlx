@@ -944,6 +944,22 @@ def _build_model_sanitizer(config: dict):
                 proxy.config = model_config
                 w = model_module.Model.sanitize(proxy, weights)
 
+                # Model.sanitize() unconditionally inserts "model." after
+                # "language_model." (e.g. for HF raw weights that lack it).
+                # Gemma 4 dense models already have "language_model.model.*"
+                # keys, so the transform produces a spurious double prefix
+                # "language_model.model.model.*".  Detect and fix that here.
+                _BAD = "language_model.model.model."
+                _GOOD = "language_model.model."
+                if any(k.startswith(_BAD) for k in w):
+                    w = {
+                        (k.replace(_BAD, _GOOD, 1) if k.startswith(_BAD) else k): v
+                        for k, v in w.items()
+                    }
+                    logger.debug(
+                        "Fixed double 'model.model.' prefix in Gemma 4 dense weights"
+                    )
+
                 w = sanitize_weights(
                     model_module.VisionModel, w, vision_config
                 )
